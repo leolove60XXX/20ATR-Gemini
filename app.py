@@ -8,46 +8,51 @@ import os
 st.set_page_config(page_title="台指期日盤分析系統", page_icon="📈", layout="wide")
 st.title("📈 台指期日盤分析與樞紐點觀測")
 
-# 2. 讀取並清理資料 (強化防呆版)
+# 2. 讀取並清理資料 (終極防呆版)
 @st.cache_data
 def load_data():
     file_name = "20日均震幅.xlsx"
     
-    # 檢查檔案是否存在
     if not os.path.exists(file_name):
         st.error(f"❌ 找不到檔案：{file_name}，請確認是否已上傳至 GitHub 且名稱完全相符。")
         st.stop()
         
     try:
+        # 讀取 Excel
         df = pd.read_excel(file_name)
-        df.columns = df.columns.astype(str).str.strip()
         
-        # 處理標題被擠到第二列的狀況
+        # 【關鍵修正1】：將所有欄位名稱去頭去尾的空白字元
+        df.columns = [str(col).strip() for col in df.columns]
+        
+        # 再次確認有沒有抓到日期欄位，若無則嘗試往下讀一列 (header=1)
         if '日期' not in df.columns:
             df = pd.read_excel(file_name, header=1)
-            df.columns = df.columns.astype(str).str.strip()
-            
+            df.columns = [str(col).strip() for col in df.columns]
+
+        # 如果還是沒有，代表檔案格式真的不符預期，直接報錯
+        if '日期' not in df.columns:
+            st.error(f"❌ 檔案內找不到「日期」這個欄位。目前的欄位有：{list(df.columns)}")
+            st.stop()
+
+        # 【關鍵修正2】：將日期轉換為時間格式，無法轉換的會變成 NaT (Not a Time)
         df['日期'] = pd.to_datetime(df['日期'], errors='coerce')
+        
+        # 【關鍵修正3】：刪除日期為 NaT 的列 (這會過濾掉檔案下方的文字備註區塊)
         df = df.dropna(subset=['日期'])
         
+        # 定義需要轉換為數字的欄位清單
         numeric_cols = ['開盤價', '收盤價', '最高價', '最低價', '振幅', '20日ATR', '5日ATR', '樞紐點', 'H1', 'L1']
+        
         for col in numeric_cols:
             if col in df.columns:
+                # 強制轉換為數值，非數值轉為 NaN，然後再補上 0
                 df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
                 
         return df
     
     except Exception as e:
-        st.error(f"❌ 讀取 Excel 發生錯誤，可能是缺乏 openpyxl 套件或檔案損壞。詳細原因：{e}")
+        st.error(f"❌ 讀取 Excel 發生未知錯誤。詳細原因：{e}")
         st.stop()
-
-# 確保 df 被正確建立
-df = load_data()
-
-# 若 DataFrame 是空的，提早停止執行
-if df.empty:
-    st.warning("⚠️ 資料表內沒有有效的日期資料。")
-    st.stop()
 
 # 3. 側邊欄設定
 st.sidebar.header("⚙️ 檢視區間設定")
