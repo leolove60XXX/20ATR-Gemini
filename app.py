@@ -7,13 +7,26 @@ import plotly.express as px
 st.set_page_config(page_title="台指期日盤分析系統", page_icon="📈", layout="wide")
 st.title("📈 台指期日盤分析與樞紐點觀測")
 
-# 2. 讀取並清理資料
+# 2. 讀取並清理資料 (強化版)
 @st.cache_data
 def load_data():
+    # 預設先讀取一次
     df = pd.read_excel("20日均震幅.xlsx")
     
-    # 轉換日期格式
-    df['日期'] = pd.to_datetime(df['日期'])
+    # 狀況1：欄位名稱前後可能有隱藏的空白鍵 (例如 "日期 ")，一律強制清除空白
+    df.columns = df.columns.astype(str).str.strip()
+    
+    # 狀況2：如果第一列是大標題，導致 Pandas 沒讀到正確的欄位名
+    if '日期' not in df.columns:
+        # 改為讀取第二列當作標題 (header=1)
+        df = pd.read_excel("20日均震幅.xlsx", header=1)
+        df.columns = df.columns.astype(str).str.strip()
+        
+    # 轉換日期格式，加入 errors='coerce' 遇到非日期字串自動轉為空值
+    df['日期'] = pd.to_datetime(df['日期'], errors='coerce')
+    
+    # 移除日期為空值的無效資料行 (預防 Excel 檔案最底下的備註文字導致報錯)
+    df = df.dropna(subset=['日期'])
     
     # 確保數值欄位為數值型態，並填補空值以利後續轉整數
     numeric_cols = ['開盤價', '收盤價', '最高價', '最低價', '振幅', '20日ATR', '5日ATR', '樞紐點', 'H1', 'L1']
@@ -22,12 +35,6 @@ def load_data():
             df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
             
     return df
-
-try:
-    df = load_data()
-except Exception as e:
-    st.error(f"讀取檔案失敗，請確認 '20日均震幅.xlsx' 是否存在相同目錄下。錯誤訊息: {e}")
-    st.stop()
 
 # 3. 側邊欄設定
 st.sidebar.header("⚙️ 檢視區間設定")
