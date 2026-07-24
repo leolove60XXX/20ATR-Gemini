@@ -2,45 +2,59 @@ import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
+import os
 
 # 1. 頁面基本設定
 st.set_page_config(page_title="台指期日盤分析系統", page_icon="📈", layout="wide")
 st.title("📈 台指期日盤分析與樞紐點觀測")
 
-# 2. 讀取並清理資料 (強化版)
+# 2. 讀取並清理資料 (強化防呆版)
 @st.cache_data
 def load_data():
-    # 預設先讀取一次
-    df = pd.read_excel("20日均震幅.xlsx")
+    file_name = "20日均震幅.xlsx"
     
-    # 狀況1：欄位名稱前後可能有隱藏的空白鍵 (例如 "日期 ")，一律強制清除空白
-    df.columns = df.columns.astype(str).str.strip()
-    
-    # 狀況2：如果第一列是大標題，導致 Pandas 沒讀到正確的欄位名
-    if '日期' not in df.columns:
-        # 改為讀取第二列當作標題 (header=1)
-        df = pd.read_excel("20日均震幅.xlsx", header=1)
+    # 檢查檔案是否存在
+    if not os.path.exists(file_name):
+        st.error(f"❌ 找不到檔案：{file_name}，請確認是否已上傳至 GitHub 且名稱完全相符。")
+        st.stop()
+        
+    try:
+        df = pd.read_excel(file_name)
         df.columns = df.columns.astype(str).str.strip()
         
-    # 轉換日期格式，加入 errors='coerce' 遇到非日期字串自動轉為空值
-    df['日期'] = pd.to_datetime(df['日期'], errors='coerce')
-    
-    # 移除日期為空值的無效資料行 (預防 Excel 檔案最底下的備註文字導致報錯)
-    df = df.dropna(subset=['日期'])
-    
-    # 確保數值欄位為數值型態，並填補空值以利後續轉整數
-    numeric_cols = ['開盤價', '收盤價', '最高價', '最低價', '振幅', '20日ATR', '5日ATR', '樞紐點', 'H1', 'L1']
-    for col in numeric_cols:
-        if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        # 處理標題被擠到第二列的狀況
+        if '日期' not in df.columns:
+            df = pd.read_excel(file_name, header=1)
+            df.columns = df.columns.astype(str).str.strip()
             
-    return df
+        df['日期'] = pd.to_datetime(df['日期'], errors='coerce')
+        df = df.dropna(subset=['日期'])
+        
+        numeric_cols = ['開盤價', '收盤價', '最高價', '最低價', '振幅', '20日ATR', '5日ATR', '樞紐點', 'H1', 'L1']
+        for col in numeric_cols:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
+                
+        return df
+    
+    except Exception as e:
+        st.error(f"❌ 讀取 Excel 發生錯誤，可能是缺乏 openpyxl 套件或檔案損壞。詳細原因：{e}")
+        st.stop()
+
+# 確保 df 被正確建立
+df = load_data()
+
+# 若 DataFrame 是空的，提早停止執行
+if df.empty:
+    st.warning("⚠️ 資料表內沒有有效的日期資料。")
+    st.stop()
 
 # 3. 側邊欄設定
 st.sidebar.header("⚙️ 檢視區間設定")
 min_date = df['日期'].min().date()
 max_date = df['日期'].max().date()
 
+# (後續的圖表與顯示程式碼保持不變...)
 start_date, end_date = st.sidebar.date_input(
     "選擇日期區間",
     [min_date, max_date],
@@ -52,7 +66,7 @@ start_date, end_date = st.sidebar.date_input(
 mask = (df['日期'].dt.date >= start_date) & (df['日期'].dt.date <= end_date)
 filtered_df = df.loc[mask]
 
-# 4. 顯示最新交易日指標 (轉換為整數並加入千分位符號)
+# 4. 顯示最新交易日摘要
 st.subheader("💡 最新交易日摘要")
 if not filtered_df.empty:
     latest = filtered_df.iloc[-1]
@@ -60,15 +74,14 @@ if not filtered_df.empty:
     
     col1.metric("收盤價", f"{int(latest['收盤價']):,}")
     col2.metric("日振幅", f"{int(latest['振幅']):,}")
-    col3.metric("20日ATR", f"{int(latest['20日ATR']):,}")
-    col4.metric("盤型", str(latest['盤型']))
+    col3.metric("20日ATR", f"{int(latest['20日ATR']):,}" if '20日ATR' in latest else "無")
+    col4.metric("盤型", str(latest['盤型']) if '盤型' in latest else "無")
 
 # 5. Plotly 視覺化：K線與樞紐點
 st.subheader("📊 走勢與支撐壓力區間")
 
 fig = go.Figure()
 
-# 加入 K 線圖
 fig.add_trace(go.Candlestick(
     x=filtered_df['日期'],
     open=filtered_df['開盤價'],
@@ -76,11 +89,10 @@ fig.add_trace(go.Candlestick(
     low=filtered_df['最低價'],
     close=filtered_df['收盤價'],
     name='K線',
-    increasing_line_color='red',    # 台股習慣：紅K代表上漲
-    decreasing_line_color='green'   # 綠K代表下跌
+    increasing_line_color='red',
+    decreasing_line_color='green'
 ))
 
-# 疊加樞紐點 (Pivot Point) 與第一層支撐壓力 (H1, L1)
 if '樞紐點' in filtered_df.columns:
     fig.add_trace(go.Scatter(x=filtered_df['日期'], y=filtered_df['樞紐點'], mode='lines', name='樞紐點 (Pivot)', line=dict(dash='dot', color='blue')))
 if 'H1' in filtered_df.columns:
@@ -88,12 +100,7 @@ if 'H1' in filtered_df.columns:
 if 'L1' in filtered_df.columns:
     fig.add_trace(go.Scatter(x=filtered_df['日期'], y=filtered_df['L1'], mode='lines', name='支撐1 (L1)', line=dict(color='lightblue', width=1)))
 
-fig.update_layout(
-    xaxis_rangeslider_visible=False,
-    height=500,
-    template="plotly_white",
-    hovermode="x unified"
-)
+fig.update_layout(xaxis_rangeslider_visible=False, height=500, template="plotly_white", hovermode="x unified")
 st.plotly_chart(fig, use_container_width=True)
 
 # 6. Plotly 視覺化：振幅與 ATR 比較
@@ -108,12 +115,12 @@ st.plotly_chart(fig_atr, use_container_width=True)
 
 # 7. 資料表檢視
 st.subheader("📋 詳細數據")
-# 整理顯示格式：將日期格式化，針對報價與數值欄位去除小數點並加上千分位
 display_df = filtered_df.copy()
 display_df['日期'] = display_df['日期'].dt.strftime('%Y-%m-%d')
 
+numeric_cols = ['開盤價', '收盤價', '最高價', '最低價', '振幅', '波動度', '20日ATR', '5日ATR', '樞紐點', 'H1', 'H0.5', 'H2', 'L1', 'L0.5', 'L2']
 for col in numeric_cols:
     if col in display_df.columns:
-        display_df[col] = display_df[col].apply(lambda x: f"{int(x):,}" if pd.notna(x) else "")
+        display_df[col] = display_df[col].apply(lambda x: f"{int(x):,}" if pd.notna(x) and str(x).replace('.','',1).isdigit() else x)
 
 st.dataframe(display_df, use_container_width=True, hide_index=True)
