@@ -1,6 +1,6 @@
-# 台指期 ATR Dashboard
+# 台指期 ATR Dashboard（No Excel）
 
-這是一個 Streamlit 範本，直接讀取 `20日均震幅.xlsx` 的 `工作表3` 原始 OHLC 資料，然後重算：
+這版不再讀 Excel，預設直接抓 TAIFEX 官方期貨每日交易行情，然後重算：
 
 - TR（True Range）
 - ATR5
@@ -9,30 +9,22 @@
 - H0.5 / H1.0 / H1.5 / H2.0
 - L0.5 / L1.0 / L1.5 / L2.0
 
-## 本機啟動
+## 啟動
 
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## GitHub / Streamlit Cloud
+## 特色
 
-1. 把整個資料夾上傳到 GitHub。
-2. 在 Streamlit Cloud 連接該 repository。
-3. 啟動檔案選 `app.py`。
-4. 若你之後更新 `20日均震幅.xlsx`，網站會自動吃到最新資料。
+- 預設不使用 Excel
+- 使用 TAIFEX 官方資料做日線 ATR
+- 只保留你要的日線版本
+- 有本地快取，重新開啟時會先讀快取再嘗試更新
+- 若官方資料抓不到，會直接顯示錯誤，不會回到 Excel 模板
 
-## 資料格式
+## 注意
 
-預設讀取 Excel 的 `工作表3`，需要有這幾欄：
-
-- 日期
-- 開盤
-- 高
-- 低
-- 收
-
-如果上傳 CSV，也支援欄位名稱：
-- `Date/Open/High/Low/Close`
-- 或 `日期/開盤/高/低/收`
+TAIFEX 官方歷史日資料下載頁的說明標示，日歷史下載回溯上限為 30 天；而且盤後交易的日期歸屬會算到其交易日。  
+本版因此使用 30 日回溯快取來維持 ATR20 所需的歷史資料。
